@@ -16,3 +16,7 @@ Thumbs.db
 
 # Test servers
 test-servers/
+
+# 日志与压缩归档
+*.log
+*.gz

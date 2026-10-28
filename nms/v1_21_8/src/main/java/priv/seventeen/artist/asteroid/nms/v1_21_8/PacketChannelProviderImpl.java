@@ -16,16 +16,50 @@
 package priv.seventeen.artist.asteroid.nms.v1_21_8;
 
 import io.netty.channel.Channel;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import net.minecraft.network.Connection;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import priv.seventeen.artist.asteroid.internal.PacketHandlerImpl;
 
 public class PacketChannelProviderImpl implements PacketHandlerImpl.ChannelProvider {
 
+    // 第一次读取真实玩家通道时才解析字段；缓存不持有玩家、连接或通道对象。
+    private static final class Access {
+        private static final VarHandle CONNECTION = findUniqueField(ServerGamePacketListenerImpl.class, Connection.class);
+        private static final VarHandle CHANNEL = findUniqueField(Connection.class, Channel.class);
+    }
+
+    private static VarHandle findUniqueField(Class<?> owner, Class<?> fieldType) {
+        Field found = null;
+        for (Class<?> current = owner; current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers()) || field.getType() != fieldType) continue;
+                if (found != null) {
+                    throw new IllegalStateException("原生通道字段存在多个候选：" + owner.getName() + " / " + fieldType.getName());
+                }
+                found = field;
+            }
+        }
+        if (found == null) {
+            throw new IllegalStateException("未找到原生通道字段：" + owner.getName() + " / " + fieldType.getName());
+        }
+        try {
+            return MethodHandles.privateLookupIn(found.getDeclaringClass(), MethodHandles.lookup()).unreflectVarHandle(found);
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException("无法访问原生通道字段：" + owner.getName() + " / " + fieldType.getName(), failure);
+        }
+    }
+
     @Override
     public Channel getChannel(Player player) {
         if (player instanceof CraftPlayer cp) {
-            return cp.getHandle().connection.connection.channel;
+            Connection connection = (Connection) Access.CONNECTION.get(cp.getHandle().connection);
+            return (Channel) Access.CHANNEL.get(connection);
         }
         return null;
     }
