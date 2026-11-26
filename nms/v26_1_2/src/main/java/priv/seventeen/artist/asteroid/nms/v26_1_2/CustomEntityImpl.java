@@ -231,10 +231,15 @@ public class CustomEntityImpl extends LivingEntity implements CustomEntity {
 
     @Override
     public void nmsAddSeat(double x, double y, double z) {
-        SeatEntityImpl seat = new SeatEntityImpl(this.level(), this, new Offset(x, y, z));
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        SeatEntityImpl seat = new SeatEntityImpl(serverLevel, this, new Offset(x, y, z));
+        // Spawn checks and events must use the seat's actual position.
+        seat.updatePosition();
         seats.add(seat);
-        if (this.level() instanceof ServerLevel serverLevel) {
-            serverLevel.addFreshEntity(seat);
+        if (!serverLevel.addFreshEntity(seat)) {
+            seats.remove(seat);
         }
     }
 
