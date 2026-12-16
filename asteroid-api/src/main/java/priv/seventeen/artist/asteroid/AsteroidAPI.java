@@ -16,15 +16,19 @@
 package priv.seventeen.artist.asteroid;
 
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.NotNull;
 import priv.seventeen.artist.asteroid.attribute.AttributeBridge;
 import priv.seventeen.artist.asteroid.attribute.IAttributeItemNMS;
 import priv.seventeen.artist.asteroid.entity.CustomEntity;
 import priv.seventeen.artist.asteroid.entity.CustomEntityFactory;
 import priv.seventeen.artist.asteroid.entity.IEntityNMS;
+import priv.seventeen.artist.asteroid.entity.StaticCollider;
+import priv.seventeen.artist.asteroid.entity.StaticColliderFactory;
 import priv.seventeen.artist.asteroid.entity.ai.IMobAI;
 import priv.seventeen.artist.asteroid.item.IGlintNMS;
 import priv.seventeen.artist.asteroid.item.IItemStackNMS;
@@ -90,6 +94,26 @@ public final class AsteroidAPI {
     public static CustomEntityFactory getCustomEntityFactory() {
         checkInit(customEntityFactory, "CustomEntityFactory");
         return customEntityFactory;
+    }
+
+    public static boolean supportsStaticColliders() {
+        return customEntityFactory instanceof StaticColliderFactory;
+    }
+
+    /**
+     * Creates one hard collider in a loaded chunk. Call on the owning world thread.
+     * Split large boxes at section boundaries before calling: entity lookups are local.
+     * Clients need the same bounds and collision flag for movement prediction.
+     *
+     * @throws UnsupportedOperationException if this adapter does not support static colliders
+     * @throws IllegalArgumentException if the box is empty, non-finite or cannot be represented
+     * @throws IllegalStateException if the chunk is unloaded or spawning is rejected
+     */
+    public static @NotNull StaticCollider createStaticCollider(@NotNull World world, @NotNull BoundingBox bounds) {
+        if (!(getCustomEntityFactory() instanceof StaticColliderFactory factory)) {
+            throw new UnsupportedOperationException("Static colliders are unavailable on this server");
+        }
+        return factory.createStaticCollider(world, bounds);
     }
 
     public static IPacketHandler getPacketHandler() {

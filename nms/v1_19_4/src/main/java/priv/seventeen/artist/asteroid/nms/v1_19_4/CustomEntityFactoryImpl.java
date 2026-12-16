@@ -17,14 +17,30 @@ package priv.seventeen.artist.asteroid.nms.v1_19_4;
 
 import net.minecraft.server.level.ServerLevel;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.craftbukkit.v1_19_R3.CraftWorld;
 import org.bukkit.craftbukkit.v1_19_R3.entity.CraftEntity;
 import org.bukkit.entity.Entity;
+import org.bukkit.util.BoundingBox;
 import org.jetbrains.annotations.NotNull;
 import priv.seventeen.artist.asteroid.entity.CustomEntity;
 import priv.seventeen.artist.asteroid.entity.CustomEntityFactory;
+import priv.seventeen.artist.asteroid.entity.StaticCollider;
+import priv.seventeen.artist.asteroid.entity.StaticColliderFactory;
 
-public class CustomEntityFactoryImpl implements CustomEntityFactory {
+public class CustomEntityFactoryImpl implements CustomEntityFactory, StaticColliderFactory {
+
+    @Override
+    public @NotNull StaticCollider createStaticCollider(@NotNull World world, @NotNull BoundingBox bounds) {
+        StaticColliderFactory.checkBounds(world, bounds);
+        ServerLevel level = ((CraftWorld) world).getHandle();
+        StaticColliderImpl collider = new StaticColliderImpl(level, bounds);
+        if (!level.addFreshEntity(collider) || collider.isRemoved()) {
+            collider.remove();
+            throw new IllegalStateException("Static collider spawn refused");
+        }
+        return collider;
+    }
 
     @Override
     public CustomEntity create(@NotNull Entity owner, double width, double height) {

@@ -97,6 +97,34 @@ entity.remove(); // 触发 RemoveAbility 回调，清理座位
 
 ---
 
+## 静态碰撞体
+
+普通自定义实体的尺寸用于命中判定。需要能挡住移动、承托落体的服务端碰撞体时，使用独立的 `StaticCollider`。坐标是世界坐标，单位为格，X、Y、Z 的范围彼此独立。
+
+```java
+import org.bukkit.util.BoundingBox;
+import priv.seventeen.artist.asteroid.AsteroidAPI;
+import priv.seventeen.artist.asteroid.entity.StaticCollider;
+
+// 在所属世界的执行线程中创建，原点所在区块需要已加载。
+if (!AsteroidAPI.supportsStaticColliders()) return;
+BoundingBox box = new BoundingBox(7.465, 96.135, 8.3175, 9.285, 96.84, 9.0575);
+StaticCollider collider = AsteroidAPI.createStaticCollider(world, box);
+int id = collider.getEntityId();
+BoundingBox actual = collider.getBounds(); // 实际边界的副本
+
+// 保存句柄，在移除时调用。重复调用是安全的。
+collider.remove();
+```
+
+- 一次创建一个固定、轴对齐的长方体，原点在底面中心。不自动分段；大盒应在 X、Y、Z 的 16 格区段边界拆开，否则远端可能不参与碰撞检测。
+- 各边必须有限且大于零。无效尺寸抛出 `IllegalArgumentException`，原点区块未加载或生成被拒绝时抛出 `IllegalStateException`。不强制加载区块。
+- `getUniqueId()` 和 `getBukkitEntity()` 可用于关联实体，不要传送或缩放代理。实体不写入世界存档，由调用方负责卸载时清理、加载时重建。
+- 该 API 只负责服务端物理。原版客户端不会自动获得自定义碰撞盒，调用方仍需同步边界并在客户端处理移动预测。
+- 使用 Blink 共享宿主时，依赖只用于编译，运行时复用宿主。早于本接口的宿主连 `supportsStaticColliders()` 都没有；若需兼容，请先确认方法存在，再加载调用新接口的代码。
+
+---
+
 ## 属性桥接
 
 跨版本统一的原版 AttributeModifier 操作。1.20.4 及以下使用 UUID 标识，1.21+ 使用 ResourceLocation 标识，API 层完全透明。
