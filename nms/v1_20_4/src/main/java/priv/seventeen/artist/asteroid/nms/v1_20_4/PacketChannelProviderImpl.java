@@ -21,10 +21,14 @@ import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.bukkit.craftbukkit.v1_20_R3.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import priv.seventeen.artist.asteroid.internal.PacketHandlerImpl;
+import priv.seventeen.artist.asteroid.internal.ChunkTracker;
 
 public class PacketChannelProviderImpl implements PacketHandlerImpl.ChannelProvider {
 
@@ -53,6 +57,28 @@ public class PacketChannelProviderImpl implements PacketHandlerImpl.ChannelProvi
         } catch (IllegalAccessException failure) {
             throw new IllegalStateException("无法访问原生通道字段：" + owner.getName() + " / " + fieldType.getName(), failure);
         }
+    }
+
+    @Override
+    public Object dimension(Player player) {
+        return ((CraftPlayer) player).getHandle().level().dimension();
+    }
+
+    @Override
+    public Runnable chunkChange(Object packet, ChunkTracker tracker) {
+        if (packet instanceof ClientboundLevelChunkWithLightPacket load) {
+            int x = load.getX(), z = load.getZ();
+            return () -> tracker.load(x, z);
+        }
+        if (packet instanceof ClientboundForgetLevelChunkPacket forget) {
+            int x = forget.pos().x, z = forget.pos().z;
+            return () -> tracker.forget(x, z);
+        }
+        if (packet instanceof ClientboundRespawnPacket respawn) {
+            var dimension = respawn.commonPlayerSpawnInfo().dimension();
+            return () -> tracker.respawn(dimension);
+        }
+        return null;
     }
 
     @Override

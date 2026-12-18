@@ -20,6 +20,13 @@ import org.bukkit.plugin.Plugin;
 
 public interface IPacketHandler {
 
+    default boolean supportsSentChunks() { return false; }
+
+    /** Null when tracking is not available (for example before channel injection). */
+    default SentChunks getSentChunks(Player player) {
+        return null;
+    }
+
     void addListener(Plugin plugin, PacketListener listener);
 
     void removeListener(Plugin plugin, PacketListener listener);

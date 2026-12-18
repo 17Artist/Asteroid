@@ -211,6 +211,27 @@ int id = fields.readInt(0);
 fields.writeInt(0, newId);
 ```
 
+### 查询已发送给玩家的区块（2.4.0 起）
+
+在玩家所属线程调用。用区块坐标查询；如果手里是方块坐标，先对 X、Z 分别做 `>> 4`。
+
+```java
+if (!AsteroidAPI.supportsSentChunks()) return;
+var chunks = AsteroidAPI.getSentChunks(player);
+if (chunks == null) return; // 连接尚未就绪或正在切换世界，稍后再查
+boolean sent = chunks.contains(chunkX, chunkZ);
+chunks.forEachKey(key -> {
+    int x = (int) key;
+    int z = (int) (key >>> 32);
+    // 使用 x 和 z
+});
+```
+
+快照只记录当前连接、当前维度已经成功写出且尚未卸载的区块，不代表客户端已经渲染完毕。返回空快照表示当前没有已发送的区块，和 `null` 不同。
+
+快照只读。区块集合不变时可以用引用相等跳过重复计算；模型等业务数据发生变化时仍需自行刷新。切换世界或重新登录后请重新获取快照。
+
+跟踪从通道注入时开始。
 ### 手动注入
 
 ```java

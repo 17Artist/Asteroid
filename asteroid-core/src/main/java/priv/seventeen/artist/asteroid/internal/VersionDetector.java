@@ -17,7 +17,12 @@ package priv.seventeen.artist.asteroid.internal;
 
 import org.bukkit.Bukkit;
 
+import java.util.regex.Pattern;
+
 public final class VersionDetector {
+
+    // Spigot 1.21.11 may advertise "(MC: 1.21.11 Unobfuscated)".
+    private static final Pattern MC_VERSION = Pattern.compile("\\bMC:\\s*(\\d+(?:\\.\\d+){1,2})(?:\\s+Unobfuscated)?\\s*(?:\\)|$)");
 
     private static String mcVersion;
     private static String nmsPackageVersion;
@@ -29,11 +34,11 @@ public final class VersionDetector {
 
         String serverVersion = Bukkit.getServer().getVersion();
 
-        String[] parts = serverVersion.split("MC:");
-        if (parts.length < 2) {
+        var match = MC_VERSION.matcher(serverVersion);
+        if (!match.find()) {
             throw new RuntimeException("Cannot detect MC version from: " + serverVersion);
         }
-        mcVersion = parts[1].trim().replace(")", "").trim();
+        mcVersion = match.group(1);
         return mcVersion;
     }
 

@@ -35,6 +35,8 @@ import priv.seventeen.artist.asteroid.item.IItemStackNMS;
 import priv.seventeen.artist.asteroid.item.ItemTag;
 import priv.seventeen.artist.asteroid.packet.IPacketHandler;
 import priv.seventeen.artist.asteroid.packet.PacketListener;
+import priv.seventeen.artist.asteroid.packet.SentChunks;
+import org.jetbrains.annotations.Nullable;
 import priv.seventeen.artist.asteroid.skull.ISkullNMS;
 import priv.seventeen.artist.asteroid.util.FakeOp;
 
@@ -114,6 +116,20 @@ public final class AsteroidAPI {
             throw new UnsupportedOperationException("Static colliders are unavailable on this server");
         }
         return factory.createStaticCollider(world, bounds);
+    }
+
+    /** True if this host tracks outgoing chunk packets. Individual players may not be ready yet. */
+    public static boolean supportsSentChunks() {
+        return packetHandler != null && packetHandler.supportsSentChunks();
+    }
+
+    /**
+     * Query on the player's owner thread. Returns the same snapshot until membership changes.
+     * Null means the connection is not tracked or a dimension transition is pending.
+     * Tracking starts at channel injection; existing online players on host hot-load must reconnect.
+     */
+    public static @Nullable SentChunks getSentChunks(@NotNull Player player) {
+        return getPacketHandler().getSentChunks(player);
     }
 
     public static IPacketHandler getPacketHandler() {

@@ -41,6 +41,16 @@ public class PacketHandlerImpl implements IPacketHandler, Listener {
 
     public interface ChannelProvider {
         Channel getChannel(Player player);
+
+        Object dimension(Player player);
+
+        /** Extract immutable coordinates on the event loop. Never retain packet buffers. */
+        Runnable chunkChange(Object packet, ChunkTracker tracker);
+    }
+
+    private static class ViewHandler extends ChannelDuplexHandler {
+        final ChunkTracker tracker;
+        ViewHandler(ChunkTracker tracker) { this.tracker = tracker; }
     }
 
     private final Map<Plugin, List<PacketListener>> listeners = new ConcurrentHashMap<>();
@@ -94,18 +104,35 @@ public class PacketHandlerImpl implements IPacketHandler, Listener {
     }
 
     @Override
+    public boolean supportsSentChunks() {
+        return channelProvider != null;
+    }
+
+    @Override
+    public SentChunks getSentChunks(Player player) {
+        if (channelProvider == null || !player.isOnline()) return null;
+        Channel channel = channelProvider.getChannel(player);
+        if (channel == null || !channel.isActive()) return null;
+        if (!(channel.pipeline().get(HANDLER_NAME) instanceof ViewHandler handler) || handler.tracker == null) return null;
+        return handler.tracker.snapshot(channelProvider.dimension(player));
+    }
+
+    @Override
     public void inject(Player player) {
         if (channelProvider == null) return;
         Channel channel = channelProvider.getChannel(player);
         if (channel == null || !channel.isActive()) return;
+        Object dimension = channelProvider.dimension(player);
 
         channel.eventLoop().execute(() -> {
             try {
+                if (channel.pipeline().get(HANDLER_NAME) instanceof ViewHandler) return;
                 if (channel.pipeline().get(HANDLER_NAME) != null) {
                     channel.pipeline().remove(HANDLER_NAME);
                 }
 
-                channel.pipeline().addBefore("packet_handler", HANDLER_NAME, new ChannelDuplexHandler() {
+                channel.pipeline().addBefore("packet_handler", HANDLER_NAME, new ViewHandler(
+                        dimension == null ? null : new ChunkTracker(dimension)) {
                     @Override
                     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
                         PacketEvent event = new PacketEvent(player, msg, PacketDirection.IN);
@@ -119,9 +146,17 @@ public class PacketHandlerImpl implements IPacketHandler, Listener {
                     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
                         PacketEvent event = new PacketEvent(player, msg, PacketDirection.OUT);
                         fireEvent(event, false);
-                        if (!event.isCancelled()) {
+                        if (event.isCancelled()) return;
+                        Runnable change = tracker == null ? null : channelProvider.chunkChange(msg, tracker);
+                        if (change == null) {
                             super.write(ctx, msg, promise);
+                            return;
                         }
+                        ChannelPromise result = promise.unvoid();
+                        result.addListener(future -> {
+                            if (future.isSuccess()) change.run();
+                        });
+                        super.write(ctx, msg, result);
                     }
                 });
             } catch (Exception e) {
