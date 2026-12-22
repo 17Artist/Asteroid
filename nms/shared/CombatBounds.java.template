@@ -1,0 +1,163 @@
+/*
+ * Copyright 2026 17Artist
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package priv.seventeen.artist.asteroid.nms.${module};
+
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import ${craft}.entity.CraftEntity;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Projectile;
+import priv.seventeen.artist.asteroid.internal.LargeHitboxes;
+
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Optional;
+
+/** Keep vanilla projectile resolution, including block clipping, piercing and event cancellation. */
+final class CombatBounds implements LargeHitboxes.Adapter {
+    private static final boolean GROWING_MARGIN = ${growingMargin};
+    private static final VarHandle BOX = boxField();
+
+    private static VarHandle boxField() {
+        Class<?> type = net.minecraft.world.entity.Entity.class;
+        try {
+            Field result = null;
+            for (Field field : type.getDeclaredFields()) {
+                if (field.getType() != AABB.class || Modifier.isStatic(field.getModifiers())) continue;
+                if (result != null) throw new IllegalStateException("Ambiguous entity bounds");
+                result = field;
+            }
+            if (result == null) throw new NoSuchFieldException("Entity bounds");
+            return MethodHandles.privateLookupIn(type, MethodHandles.lookup()).unreflectVarHandle(result);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    @Override
+    public java.util.List<Runnable> spigotTickables() {
+        return LargeHitboxes.tickables(net.minecraft.server.MinecraftServer.class,
+                ((${craft}.CraftServer) org.bukkit.Bukkit.getServer()).getServer());
+    }
+
+    @Override
+    public void target(Entity entity, double width, double height) {
+        if (!GROWING_MARGIN && width <= 64 && height <= 64) return;
+        var handle = ((CraftEntity) entity).getHandle();
+        AABB physical = handle.getBoundingBox();
+        if (physical.getClass() != AABB.class) return;
+        Vec3 p = handle.position();
+        double half = width * .5;
+        AABB logical = width <= 64 && height <= 64 ? physical
+                : new AABB(p.x - half, p.y, p.z - half, p.x + half, p.y + height, p.z + half);
+        if (!GROWING_MARGIN && physical.equals(logical)) return;
+        BOX.set(handle, new TargetBox(physical, logical, false));
+    }
+
+    @Override
+    public void sweep(Projectile projectile, double minX, double minY, double minZ,
+                      double maxX, double maxY, double maxZ, LargeHitboxes.Contact[] contacts) {
+        var handle = ((CraftEntity) projectile).getHandle();
+        AABB physical = handle.getBoundingBox();
+        if (physical.getClass() == AABB.class) {
+            BOX.set(handle, new ShotBox(physical, new AABB(minX, minY, minZ, maxX, maxY, maxZ), contacts));
+        }
+    }
+
+    @Override
+    public void reset(Entity entity) {
+        var handle = ((CraftEntity) entity).getHandle();
+        if (handle.getBoundingBox() instanceof Bounds box) BOX.set(handle, box.physical);
+    }
+
+    // No reference to a world, entity, controller or plugin. Vanilla movement replaces the box.
+    private abstract static class Bounds extends AABB {
+        final AABB physical;
+        final AABB extra;
+
+        Bounds(AABB physical, AABB extra) {
+            super(physical.minX, physical.minY, physical.minZ, physical.maxX, physical.maxY, physical.maxZ);
+            this.physical = physical;
+            this.extra = extra;
+        }
+    }
+
+    private static final class ShotBox extends Bounds {
+        private final LargeHitboxes.Contact[] contacts;
+
+        ShotBox(AABB physical, AABB anchors, LargeHitboxes.Contact[] contacts) {
+            super(physical, anchors);
+            this.contacts = contacts;
+        }
+
+        @Override
+        public AABB expandTowards(Vec3 motion) {
+            for (LargeHitboxes.Contact contact : contacts) contact.refresh();
+            return new Sweep(physical.expandTowards(motion), extra);
+        }
+    }
+
+    private static final class Sweep extends Bounds {
+        Sweep(AABB physical, AABB anchors) {
+            super(physical, anchors);
+        }
+
+        @Override
+        public AABB inflate(double margin) {
+            AABB sweep = physical.inflate(margin);
+            // ProjectileUtil and the arrow path use expandTowards(velocity).inflate(1).
+            return margin == 1.0 ? sweep.minmax(extra) : sweep;
+        }
+    }
+
+    // CraftBukkit truncates physical bounds at 64 blocks. Restore only combat ray
+    // and reach geometry, without expanding block collisions or chunk scans.
+    private static final class TargetBox extends Bounds {
+        private final boolean growingMargin;
+
+        TargetBox(AABB physical, AABB logical, boolean growingMargin) {
+            super(physical, logical);
+            this.growingMargin = growingMargin;
+        }
+
+        @Override
+        public Optional<Vec3> clip(Vec3 start, Vec3 end) {
+            // ProjectileUtil.computeMargin grows by 1/20 per tick. If it overtakes
+            // the projectile between ticks, clip from the previous boundary. A
+            // shot already inside, moving away or blocked still has no entry.
+            if (GROWING_MARGIN && growingMargin && extra.contains(start)) {
+                return extra.deflate(0.05).clip(start, end);
+            }
+            return extra.clip(start, end);
+        }
+
+<% if (boxReach) { %>
+        @Override
+        public double distanceToSqr(Vec3 point) {
+            return extra.distanceToSqr(point);
+        }
+<% } %>
+
+        @Override
+        public AABB inflate(double margin) {
+            AABB inflated = physical.inflate(margin);
+            if (margin < 0 || margin > .301) return inflated;
+            return new TargetBox(inflated, physical == extra ? inflated : extra.inflate(margin), GROWING_MARGIN && margin >= .05);
+        }
+    }
+}

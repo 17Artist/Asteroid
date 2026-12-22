@@ -27,6 +27,36 @@ subprojects {
     tasks.withType<JavaCompile> {
         options.encoding = "UTF-8"
     }
+
+    // 同一套命中逻辑必须分别经过每个版本的 Paperweight 映射，不能在 core 中直接引用 NMS。
+    if (path.startsWith(":nms:")) {
+        val module = name
+        val craft = when (module) {
+            "v1_18_2" -> "v1_18_R2"
+            "v1_19" -> "v1_19_R1"
+            "v1_19_3" -> "v1_19_R2"
+            "v1_19_4" -> "v1_19_R3"
+            "v1_20_1" -> "v1_20_R1"
+            "v1_20_2" -> "v1_20_R2"
+            "v1_20_4" -> "v1_20_R3"
+            else -> null
+        }
+        val params = mapOf(
+            "module" to module,
+            "craft" to ("org.bukkit.craftbukkit" + (craft?.let { ".$it" } ?: "")),
+            "boxReach" to (module !in setOf("v1_18_2", "v1_19", "v1_19_3")),
+            "growingMargin" to (module in setOf("v1_21_8", "v1_21_11") || module.startsWith("v26_"))
+        )
+        val generateCombatBounds = tasks.register<Sync>("generateCombatBounds") {
+            inputs.properties(params)
+            from(rootProject.file("nms/shared/CombatBounds.java.template")) {
+                rename { "CombatBounds.java" }
+                expand(params)
+            }
+            into(layout.buildDirectory.dir("generated/sources/combatBounds/java/main"))
+        }
+        sourceSets.main { java.srcDir(generateCombatBounds) }
+    }
 }
 
 // API 和 Core 模块编译目标 Java 17（保证低版本服务端兼容）

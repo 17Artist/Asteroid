@@ -23,7 +23,9 @@ import org.bukkit.craftbukkit.v1_20_R2.entity.CraftEntity;
 import org.bukkit.craftbukkit.v1_20_R2.entity.CraftPlayer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 import priv.seventeen.artist.asteroid.entity.IEntityNMS;
+import priv.seventeen.artist.asteroid.internal.LargeHitboxes;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
@@ -43,6 +45,11 @@ public class EntityNMSImpl implements IEntityNMS {
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
+    }
+
+    @Override
+    public SizeController combatSizes(Plugin owner) {
+        return LargeHitboxes.create(owner, this, new CombatBounds());
     }
 
     @Override

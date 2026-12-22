@@ -17,12 +17,27 @@ package priv.seventeen.artist.asteroid.entity;
 
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 import java.util.function.Consumer;
 
 public interface IEntityNMS {
 
     void setSize(Entity target, float width, float height);
+
+    /**
+     * Create once per consumer, on the server thread. The returned setter also tracks
+     * oversized combat targets until reset, removal or plugin disable on supported servers.
+     * Other adapters keep the ordinary setSize behaviour.
+     */
+    default SizeController combatSizes(Plugin owner) {
+        return this::setSize;
+    }
+
+    @FunctionalInterface
+    interface SizeController {
+        void setSize(Entity entity, float width, float height);
+    }
 
     void doWithSeenBy(Entity target, Consumer<Player> action);
 
