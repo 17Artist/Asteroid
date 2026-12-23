@@ -1,0 +1,93 @@
+/*
+ * Copyright 2026 17Artist
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package priv.seventeen.artist.asteroid.nms.${module};
+
+import net.minecraft.commands.CommandSourceStack;
+<% if (permissionSet) { %>import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.server.permissions.PermissionLevel;
+<% } %><% if (brigadierPlugins) { %>import net.minecraft.commands.CommandSource;
+import net.minecraft.network.chat.Component;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginIdentifiableCommand;
+<% } %>import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandMap;
+import ${craft}.CraftServer;
+import ${craft}.command.VanillaCommandWrapper;
+import ${craft}.entity.CraftPlayer;
+import org.bukkit.entity.Player;
+import priv.seventeen.artist.asteroid.internal.CommandPlayer;
+import priv.seventeen.artist.asteroid.util.FakeOp;
+
+import java.util.Locale;
+
+public final class FakeOpExecutorImpl implements FakeOp.Executor {
+
+    public FakeOpExecutorImpl() {
+        CommandPlayer.prepare();
+    }
+
+    @Override
+    public void execute(Player player, String command, int permissionLevel) {
+        if (!(CommandPlayer.unwrap(player) instanceof CraftPlayer real)) return;
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("FakeOp requires the server tick thread");
+        if (real.isOp()) {
+            Bukkit.dispatchCommand(real, command);
+            return;
+        }
+
+        String line = command.trim();
+        if (line.isEmpty()) return;
+        int space = line.indexOf(' ');
+        String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
+        CommandMap commands = ((CraftServer) Bukkit.getServer()).getCommandMap();
+        Command target = commands.getCommand(label);
+        if (!(target instanceof VanillaCommandWrapper)) {
+            // Modern CraftServer.dispatchCommand converts players back to NMS
+            // before dispatch, losing a Bukkit sender's temporary permissions.
+            try (CommandPlayer view = new CommandPlayer(real)) {
+                commands.dispatch(view.sender(), line);
+            }
+            return;
+        }
+
+        // Retain the real entity, dimension and position (@s, relative coordinates).
+        // Only this stack receives the requested vanilla permission level.
+        CommandSourceStack source = real.getHandle().createCommandSourceStack()
+                .withPermission(<% if (permissionSet) { %>LevelBasedPermissionSet.forLevel(PermissionLevel.byId(permissionLevel))<% } else { %>permissionLevel<% } %>);
+        String input = target.getName() + (space < 0 ? "" : line.substring(space));
+<% if (brigadierPlugins) { %>        if (target instanceof PluginIdentifiableCommand) {
+            try (CommandPlayer view = new CommandPlayer(real)) {
+                dispatch(source.withSource(new PluginSource(source.source, view.sender())), input);
+            }
+            return;
+        }
+<% } %>        dispatch(source, input);
+    }
+
+    private static void dispatch(CommandSourceStack source, String input) {
+        source.getServer().getCommands().${legacyCommand ? "performCommand" : "performPrefixedCommand"}(source, input);
+    }
+<% if (brigadierPlugins) { %>
+    // Paper's native plugin commands resolve the Bukkit sender from the stack.
+    private record PluginSource(CommandSource delegate, Player player) implements CommandSource {
+        @Override public CommandSender getBukkitSender(CommandSourceStack stack) { return player; }
+        @Override public void sendSystemMessage(Component message) { delegate.sendSystemMessage(message); }
+        @Override public boolean acceptsSuccess() { return delegate.acceptsSuccess(); }
+        @Override public boolean acceptsFailure() { return delegate.acceptsFailure(); }
+        @Override public boolean shouldInformAdmins() { return delegate.shouldInformAdmins(); }
+    }
+<% } %>}

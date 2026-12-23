@@ -384,12 +384,16 @@ item.setItemMeta(meta);
 
 ## FakeOp
 
-临时赋予 OP 权限执行命令，执行完自动恢复：
+在服务端主线程上以玩家身份执行一条受信任的命令。命令不带开头的 `/`。FakeOp 不会把玩家加入 OP 名单，也不会为临时授权读写 `ops.json`。
 
 ```java
 FakeOp.execute(player, "gamemode creative");       // 默认等级 4
 FakeOp.execute(player, "give @s diamond 64", 2);   // 指定等级
 ```
+
+原版命令使用指定的权限等级，`@s` 指向该玩家。Bukkit 插件命令收到的是临时 `Player` 代理，执行期间对它调用 `isOp()` 和 `hasPermission(...)` 返回 `true`。命令返回或抛出异常后，代理恢复为玩家原有的权限。已有 OP 按原权限执行。
+
+插件如果通过 UUID 重新查找玩家，拿到的是真实玩家。请直接检查命令发送者的权限，不要将代理强转为 `CraftPlayer`。不要把玩家可自由填写的内容当作命令执行。命令本身的效果会保留，例如直接执行 `op` 或 `deop` 仍会修改名单。
 
 ---
 
