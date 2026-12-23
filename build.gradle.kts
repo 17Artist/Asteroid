@@ -28,7 +28,7 @@ subprojects {
         options.encoding = "UTF-8"
     }
 
-    // 同一套命中逻辑必须分别经过每个版本的 Paperweight 映射，不能在 core 中直接引用 NMS。
+    // 共享的 NMS 逻辑必须分别经过每个版本的 Paperweight 映射。
     if (path.startsWith(":nms:")) {
         val module = name
         val craft = when (module) {
@@ -56,6 +56,23 @@ subprojects {
             into(layout.buildDirectory.dir("generated/sources/combatBounds/java/main"))
         }
         sourceSets.main { java.srcDir(generateCombatBounds) }
+
+        val commandParams = mapOf(
+            "module" to module,
+            "craft" to params.getValue("craft"),
+            "legacyCommand" to (module == "v1_18_2"),
+            "brigadierPlugins" to (craft == null),
+            "permissionSet" to (module == "v1_21_11" || module.startsWith("v26_"))
+        )
+        val generateFakeOp = tasks.register<Sync>("generateFakeOp") {
+            inputs.properties(commandParams)
+            from(rootProject.file("nms/shared/FakeOpExecutorImpl.java.template")) {
+                rename { "FakeOpExecutorImpl.java" }
+                expand(commandParams)
+            }
+            into(layout.buildDirectory.dir("generated/sources/fakeOp/java/main"))
+        }
+        sourceSets.main { java.srcDir(generateFakeOp) }
     }
 }
 
